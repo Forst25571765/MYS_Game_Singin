@@ -1,5 +1,5 @@
 import axios from 'axios';
-const $axios = axios.create({})
+const $axios = axios.create({ timeout: 20000, maxRedirects: 0 })
 
 const randomSleep = (min, max) => {
   const delay = Math.floor(Math.random() * (max - min + 1)) + min
@@ -11,11 +11,10 @@ const getTokenConfig = async () => {
   const genshinTokens = process.env.GENSHIN_TOKENS
   const StarRailTokens = process.env.STARRAIL_TOKENS
   if (!genshinTokens && !StarRailTokens) {
-    console.error("Missing required environment variables.");
     return { CloudYS: [], CloudSR: [] }
   }
-  const genshinTokenArr = genshinTokens ? genshinTokens.split(',') : []
-  const StarRailTokenArr = StarRailTokens ? StarRailTokens.split(',') : []
+  const genshinTokenArr = genshinTokens ? genshinTokens.split(/[,\r\n]+/).map(token => token.trim()).filter(Boolean) : []
+  const StarRailTokenArr = StarRailTokens ? StarRailTokens.split(/[,\r\n]+/).map(token => token.trim()).filter(Boolean) : []
   return { CloudYS: genshinTokenArr, CloudSR: StarRailTokenArr }
 }
 
@@ -75,11 +74,13 @@ const getWallet = async (gameKey, token) => {
     method: 'GET',
     headers: { ...commonHeaders, ...config.headers, "x-rpc-combo_token": token },
     url: config.baseURL + '/wallet/wallet/get'
-  }).catch(err => { console.error(`[${gameKey}] Get wallet error\n` + err) })
-  if ((res?.data?.message === 'OK') && res.data.data.free_time) {
+  }).catch(err => { console.error(`[${gameKey}] 钱包请求失败（HTTP ${err.response?.status || '-'}）`) })
+  if (res?.data?.retcode === 0 && res.data.data?.free_time) {
     console.log(`[${gameKey}] Get wallet success! free time: ${res.data.data.free_time.free_time}, total_time: ${res.data.data.total_time}`)
+    return true
   } else {
-    console.error(`[${gameKey}] Get wallet error\n` + res)
+    console.error(`[${gameKey}] 钱包查询未成功，retcode=${res?.data?.retcode ?? '无响应'}；请检查对应云游戏 Token`)
+    return false
   }
 }
 
@@ -89,12 +90,12 @@ const getNotifications = async (gameKey, token) => {
     method: 'GET',
     headers: { ...commonHeaders, ...config.headers, "x-rpc-combo_token": token },
     url: config.baseURL + '/gamer/api/listNotifications?status=NotificationStatusUnread&type=NotificationTypePopup&is_sort=true'
-  }).catch(err => { console.error(`[${gameKey}] Get notifications error\n` + err) })
+  }).catch(err => { console.error(`[${gameKey}] 通知查询失败（HTTP ${err.response?.status || '-'}）`) })
   if ((res?.data?.message === 'OK') && res.data.data.list) {
     console.log(`[${gameKey}] Get notifications success!`,)
     return res.data.data.list
   } else {
-    console.error(`[${gameKey}] Get notifications error\n` + res)
+    console.error(`[${gameKey}] 通知查询未成功，retcode=${res?.data?.retcode ?? '无响应'}`)
     return []
   }
 }
@@ -106,26 +107,36 @@ const ackNotifications = async (gameKey, token, id) => {
     headers: { ...commonHeaders, ...config.headers, "x-rpc-combo_token": token },
     url: config.baseURL + '/gamer/api/ackNotification',
     data: { id }
-  }).catch(err => { console.error(`[${gameKey}] ACK notifications error\n` + err) })
+  }).catch(err => { console.error(`[${gameKey}] 通知确认失败（HTTP ${err.response?.status || '-'}）`) })
   if (res?.data?.message === 'OK') {
     console.log(`[${gameKey}] ACK notifications success!`,)
   } else {
-    console.error(`[${gameKey}] ACK notifications error\n` + res)
+    console.error(`[${gameKey}] 通知确认未成功，retcode=${res?.data?.retcode ?? '无响应'}`)
   }
 }
 
 const doCloudSign = async (gameKey) => {
   const CONF = await getTokenConfig()
   const tokenList = CONF[gameKey]
+  const stats = { configured: tokenList.length > 0, success: 0, already: 0, failed: 0, skipped: 0 }
+  if (!tokenList.length) {
+    stats.skipped = 1
+    console.info(`[${gameKey}] 未配置对应云游戏 Token，跳过`)
+    return stats
+  }
   if (tokenList.length) {
     console.info(`[${gameKey}] Start signing in, total ${tokenList.length} users\n`)
     for (const tokenIndex in tokenList) {
       const token = tokenList[tokenIndex]
       if (token) {
         console.log(`[${gameKey}] User ${Number(tokenIndex) + 1} starts signing in...`)
-        await getWallet(gameKey, token)
+        if (!await getWallet(gameKey, token)) {
+          stats.failed += 1
+          continue
+        }
+        stats.success += 1
         const notificationsList  = await getNotifications(gameKey, token)
-        console.log(`[${gameKey}] Retrieved notifications:`, JSON.stringify(notificationsList))
+        console.log(`[${gameKey}] 待确认通知 ${notificationsList.length} 条`)
         if (notificationsList?.length) {
           for (const notification of notificationsList) {
             await randomSleep(1, 3)
@@ -133,11 +144,13 @@ const doCloudSign = async (gameKey) => {
           }
           await getWallet(gameKey, token)
         }
-        await randomSleep(3, 9)
+        if (Number(tokenIndex) < tokenList.length - 1) await randomSleep(3, 9)
       }
     }
   }
   console.info(`[${gameKey}] Sign-in completed\n`)
+  return stats
 }
 
 export { doCloudSign }
+

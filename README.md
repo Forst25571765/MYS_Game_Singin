@@ -19,20 +19,12 @@
 2. **登录米游社**:
    - 访问 [原神论坛](http://bbs.mihoyo.com/ys) 或 [崩铁论坛](http://bbs.mihoyo.com/sr)，二选一进行登录操作，原神崩铁Cookie通用。
    
-3. **获取 Cookie**:
+3. **获取完整 Cookie**:
    - 按下键盘上的 `F12` 或右键点击页面选择“检查”，打开开发者工具。
-   - 切换到“Console”选项卡，复制粘贴以下代码：
-     ```js
-     const cookie = document.cookie
-      const ask = confirm('Cookie:' + cookie + '\n\nDo you want to copy the cookie to the clipboard?')
-      if (ask == true) {
-        copy(cookie)
-        msg = cookie
-      } else {
-        msg = 'Cancel'
-      }
-     ```
-   - 按下回车键，此时 Cookie 已经复制到你的剪贴板。
+   - 切换到 **Network**，刷新已登录的页面，选中米游社接口请求。
+   - 从 **Request Headers** 复制完整的 `Cookie` 值，保存到仓库 Actions Secret `MYS_COOKIES`。
+   - 完整登录会话通常包含 `cookie_token_v2`（或 `cookie_token`）及对应的用户 ID 字段。HttpOnly 字段需要从请求头读取。
+   - 原神和崩铁共用 `MYS_COOKIES`。云游戏分别使用下文的两个 Token。
 
 ## 获取 Token 方式 - 云游戏签到必需
 
@@ -107,7 +99,7 @@
 ## 本地部署
 
 1. **安装 Node.js**:
-   - 确保你已安装 Node.js 版本大于 14.x。
+   - 使用 Node.js 18.18 或更新版本。
    
 2. **Clone项目**:
    ```sh
@@ -119,23 +111,17 @@
    npm install
    ```
 
-4. **在 /src/MYS/index.js getCookieConfig 方法中设置Cookie信息**:
-    ```js
-    const MYSCookies = 'cookie1,cookie2'
-    ```
+4. **配置环境变量**：米游社签到使用 `MYS_COOKIES`；云原神和云崩铁分别使用可选的 `GENSHIN_TOKENS`、`STARRAIL_TOKENS`。多账号以逗号或换行分隔。凭证只保存在本地环境变量或 GitHub Actions Secrets 中，请勿提交到仓库。
 
-5. **在 /src/MihoyoCloud/index.js getTokenConfig 方法中设置Token信息**:
-    ```js
-    const genshinTokens = 'ys-token1,ys-token2'
-    const StarRailTokens = 'sr-token1,sr-token2'
-    ```
-
-6. **运行脚本**:
+5. **运行脚本**:
    ```sh
    node main.js
    ```
 
 ## 更新日志
 
+- **2026-11-27**：参考尚未合并的 [上游登录修复 PR #6](https://github.com/GildedFlames/MYS_Game_Singin/pull/6)，适配新旧米游社接口域名、客户端参数和签到状态查询。签到使用绑定角色的实际区服。登录或签到失败时返回退出码 1，`-5003` 作为已签到正常结束。未配置的云游戏显示跳过。可执行 `npm test` 运行无需真实账号的回归测试。
+
 - **2025-02-08**: v1.0.0 初始发布，支持原神和崩铁多账号签到功能。
 - **2025-09-17**: v1.1.0 增加云原神云崩铁签到功能。
+

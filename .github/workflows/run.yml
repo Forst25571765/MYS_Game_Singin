@@ -21,9 +21,13 @@ jobs:
     - name: Install dependencies
       run: npm install
 
+    - name: Test check-in results without account credentials
+      run: npm test
+
     - name: Run main.js
       env:
         MYS_COOKIES: ${{ secrets.MYS_COOKIES }}
         GENSHIN_TOKENS: ${{ secrets.GENSHIN_TOKENS }}
         STARRAIL_TOKENS: ${{ secrets.STARRAIL_TOKENS }}
       run: node main.js
+

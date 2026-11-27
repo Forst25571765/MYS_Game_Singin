@@ -1,166 +1,161 @@
-import axios from 'axios';
-import md5 from 'md5';
-import { v4 } from 'uuid';
+import axios from 'axios'
+import md5 from 'md5'
+import { v4 } from 'uuid'
 
+// API compatibility changes are based on GildedFlames/MYS_Game_Singin#6.
+const API_HOSTS = ['api-takumi.miyoushe.com', 'api-takumi.mihoyo.com']
+const APP_VERSION = '2.117.0'
+const WEB_SALT = '4751cb5557bfad5e249e58462c39fb0a'
+const client = axios.create({ timeout: 20000, maxRedirects: 0 })
 
-let ROLE = {
-  Genshin: {
-    game_biz: '',
-    region: '',
-    game_uid: '',
-    nickname: '',
-    level: -1,
-    is_chosen: false,
-    region_name: '',
-    is_official: false
-  },
-  StarRail: {
-    game_biz: '',
-    region: '',
-    game_uid: '',
-    nickname: '',
-    level: -1,
-    is_chosen: false,
-    region_name: '',
-    is_official: false
+const GAMES = {
+  Genshin: { gameBiz: 'hk4e_cn', actId: 'e202311201442471', signGame: 'hk4e' },
+  StarRail: { gameBiz: 'hkrpg_cn', actId: 'e202304121516551' }
+}
+
+const randomSleep = (min, max) => new Promise(resolve => {
+  const seconds = Math.floor(Math.random() * (max - min + 1)) + min
+  setTimeout(resolve, seconds * 1000)
+})
+
+function cookieList() {
+  return (process.env.MYS_COOKIES || '').split(/[,\r\n]+/)
+    .map(value => value.trim()).filter(Boolean)
+}
+
+function headers(cookie, deviceId, game) {
+  const timestamp = Math.floor(Date.now() / 1000)
+  const nonce = Math.random().toString(36).slice(-6)
+  const signature = md5(`salt=${WEB_SALT}&t=${timestamp}&r=${nonce}`)
+  const result = {
+    Cookie: cookie,
+    DS: `${timestamp},${nonce},${signature}`,
+    'User-Agent': `Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 Mobile Safari/537.36 miHoYoBBS/${APP_VERSION}`,
+    'x-rpc-app_version': APP_VERSION,
+    'x-rpc-client_type': '5',
+    'x-rpc-device_id': deviceId,
+    'x-rpc-channel': 'miyousheluodi',
+    'X-Requested-With': 'com.mihoyo.hyperion',
+    Accept: 'application/json, text/plain, */*',
+    'Content-Type': 'application/json;charset=utf-8',
+    Origin: 'https://act.mihoyo.com',
+    Referer: 'https://act.mihoyo.com/'
   }
+  if (game.signGame) result['x-rpc-signgame'] = game.signGame
+  return result
 }
 
-const WEB_HOST = 'api-takumi.mihoyo.com'
-const APP_VERSION = '2.81.1'
-
-const COMMON__HEADERS = {
-  "DS": '',
-  "Cookie": '',
-  "Host": WEB_HOST,
-  "User-Agent": `Mozilla/5.0 (iPhone; CPU iPhone OS 18_3 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) miHoYoBBS/${APP_VERSION}`,
-  "x-rpc-app_version": APP_VERSION,
-  "x-rpc-client_type": 5,
-  "Accept-Language": "zh-CN,zh-Hans;q=0.9",
-  "Accept": "application/json, text/plain, */*",
-}
-let ROLE_HEADERS = {
-  "Referer": 'https://webstatic.mihoyo.com/',
-  "x-rpc-device_id": v4(),
-  "Origin": "https://webstatic.mihoyo.com",
-  "x-rpc-challenge": 'null',
-  "Accept": "application/json, text/plain, */*",
-  "Accept-Encoding": "gzip, deflate, br",
-};
-let SIGN_HEADERS = {
-  "Referer": "https://act.mihoyo.com/",
-  "x-rpc-device_model": "iPhone14,4",
-  "x-rpc-device_id": v4(),
-  "x-rpc-platform": 1,
-  "x-rpc-device_name": "iPhone",
-  "Origin": "https://act.mihoyo.com",
-  "Sec-Fetch-Site": "same-site",
-  "Connection": "keep-alive",
-  "Content-Type": "application/json;charset=utf-8",
+function describeFailure(retcode) {
+  if (retcode === -100) return '登录状态失效，请重新登录米游社并更新 MYS_COOKIES'
+  if (retcode === -500001) return '接口验证失败，请在米游社查看账号状态'
+  return '接口未确认成功'
 }
 
-const $axios = axios.create({})
-
-const getCookieConfig = async () => {
-  const MYSCookies = process.env.MYS_COOKIES;
-  if (!MYSCookies) {
-    console.error("Missing required environment variables.");
-    return { Genshin: [], StarRail: [] }
-  }
-  const MYSCookieArr = MYSCookies ? MYSCookies.split(',') : []
-  return { Genshin: MYSCookieArr, StarRail: MYSCookieArr }
-}
-
-const randomSleep = (min, max) => {
-  const delay = Math.floor(Math.random() * (max - min + 1)) + min
-  console.log(`Sleeping for ${delay} seconds...`);
-  return new Promise((resolve) => setTimeout(resolve, delay * 1000))
-}
-
-async function getDS() {
-  const s = "yUZ3s0Sna1IrSNfk29Vo6vRapdOyqyhB";
-  const t = Math.floor(Date.now() / 1e3);
-  const r = Math.random().toString(36).slice(-6);
-  const c = `salt=${s}&t=${t}&r=${r}`;
-  return `${t},${r},${md5(c)}`;
-}
-
-const getHeaders = async (Cookie, whichHeader) => {
-  return { ...COMMON__HEADERS, ...whichHeader, Cookie, DS: await getDS() }
-}
-
-const getRole = async (cookie, gameKey) => {
-  const GAME_BIZ = { Genshin: 'hk4e_cn', StarRail: 'hkrpg_cn' }
-  const headers = await getHeaders(cookie, ROLE_HEADERS)
-  const res = await $axios.request({
-    method: 'GET',
-    headers,
-    url: `https://${WEB_HOST}/binding/api/getUserGameRolesByCookie?game_biz=${GAME_BIZ[gameKey]}`
-  }).catch(err => {
-    console.error('Login error\n' + err)
-  })
-  if (res.data['retcode'] !== 0) {
-    console.info('Account not logged in, please check cookie', JSON.stringify(res.data))
-  }
-  if ((res?.data?.message === 'OK') && res.data.data.list[0]) {
-    ROLE[gameKey] = res.data.data.list[0]
-    console.log(`[${gameKey}] Login successful <${ROLE[gameKey].nickname}(${ROLE[gameKey].game_uid})>: `, JSON.stringify(res.data))
-  } else {
-    ROLE[gameKey] = {
-      game_biz: '',
-      region: '',
-      game_uid: '',
-      nickname: '',
-      level: -1,
-      is_chosen: false,
-      region_name: '',
-      is_official: false
+async function request(config, label) {
+  try {
+    const response = await client.request(config)
+    const data = response.data
+    if (!data || typeof data !== 'object' || !Number.isInteger(data.retcode)) {
+      console.error(`${label} 返回格式无效`)
+      return null
     }
-    console.log(`[${gameKey}] Login failed <No character found>: `, JSON.stringify(res.data))
+    if (data.retcode !== 0 && data.retcode !== -5003) {
+      console.error(`${label} retcode=${data.retcode}，${describeFailure(data.retcode)}`)
+    }
+    return data
+  } catch (error) {
+    const status = error.response?.status
+    console.error(`${label} 请求失败（${error.name || 'Error'}，HTTP ${status || '-'}）`)
+    return null
   }
 }
 
-async function Sign_In(cookie, gameKey) {
-  const ACT_ID = { Genshin: 'e202311201442471', StarRail: 'e202304121516551' }
-  const REGION = { Genshin: 'cn_gf01', StarRail: 'prod_gf_cn' }
-  const SIGNGAME = { Genshin: 'hk4e', StarRail: 'hkrpg' }
-
-  const headers = await getHeaders(cookie, { ...SIGN_HEADERS, 'x-rpc-signgame': SIGNGAME[gameKey] })
-  const data = {
-    act_id: ACT_ID[gameKey],
-    region: REGION[gameKey],
-    uid: ROLE[gameKey].game_uid,
-    lang: 'zh-cn'
+async function getRoles(cookie, game, deviceId, label) {
+  for (const host of API_HOSTS) {
+    const response = await request({
+      method: 'GET',
+      url: `https://${host}/binding/api/getUserGameRolesByCookie`,
+      params: { game_biz: game.gameBiz },
+      headers: headers(cookie, deviceId, game)
+    }, `${label} 角色查询 ${host}`)
+    if (response?.retcode === 0 && Array.isArray(response.data?.list)) {
+      console.log(`${label} 登录有效，使用 ${host}，找到 ${response.data.list.length} 个角色`)
+      return { roles: response.data.list, host }
+    }
   }
-  const res = await $axios.request({
-    method: 'POST',
-    headers,
-    data,
-    url: `https://${WEB_HOST}/event/luna/${SIGNGAME[gameKey]}/sign`
-  }).catch(err => {
-    console.error('Sign-in error\n' + err)
-  })
-  console.log(`<${ROLE[gameKey].nickname}(${ROLE[gameKey].game_uid})> Sign-in ${res?.data?.message === 'OK' ? 'successful' : 'failed'}: `, JSON.stringify(res.data))
+  return null
 }
 
-const doMYSSign = async (gameKey) => {
-  const CONF = await getCookieConfig()
-  const cookieList = CONF[gameKey]
-  if (cookieList.length) {
-    console.info(`[${gameKey}] Start signing in, total ${cookieList.length} users\n`)
-    for (const cookIndex in cookieList) {
-      const cook = cookieList[cookIndex]
-      if (cook) {
-        console.log(`[${gameKey}] User ${Number(cookIndex) + 1} starts signing in...`)
-        await getRole(cook, gameKey)
-        if (ROLE[gameKey]?.game_uid) {
-          await Sign_In(cook, gameKey)
-        }
-        await randomSleep(3, 9)
+async function signRole(cookie, game, deviceId, role, host, label) {
+  if (!role.game_uid || !role.region) {
+    console.error(`${label} 角色信息不完整`)
+    return 'failed'
+  }
+  const params = { act_id: game.actId, region: role.region, uid: role.game_uid }
+  const info = await request({
+    method: 'GET', url: `https://${host}/event/luna/info`,
+    params: { ...params, lang: 'zh-cn' }, headers: headers(cookie, deviceId, game)
+  }, `${label} 签到状态查询`)
+  if (info?.retcode !== 0) return 'failed'
+  if (info.data?.first_bind) {
+    console.error(`${label} 需要先在米游社完成首次绑定与签到`)
+    return 'failed'
+  }
+  if (info.data?.is_sign === true) {
+    console.log(`${label} 今日已签到`)
+    return 'already'
+  }
+
+  const response = await request({
+    method: 'POST', url: `https://${host}/event/luna/sign`,
+    data: params, headers: headers(cookie, deviceId, game)
+  }, `${label} 签到`)
+  if (response?.retcode === -5003) {
+    console.log(`${label} 今日已签到`)
+    return 'already'
+  }
+  if (response?.retcode !== 0) return 'failed'
+  const result = response.data || {}
+  if (result.is_risk === true || result.success === 1 || (result.risk_code != null && result.risk_code !== 0)) {
+    console.error(`${label} 需要在米游社手动完成验证，本次未确认签到`)
+    return 'failed'
+  }
+  console.log(`${label} 签到成功`)
+  return 'success'
+}
+
+async function doMYSSign(gameKey, { sleep = randomSleep } = {}) {
+  const game = GAMES[gameKey]
+  if (!game) throw new Error('Unsupported MYS game')
+  const cookies = cookieList()
+  const stats = { configured: cookies.length > 0, success: 0, already: 0, failed: 0, skipped: 0 }
+  if (!cookies.length) {
+    console.info(`[${gameKey}] 未配置 MYS_COOKIES，跳过`)
+    stats.skipped = 1
+    return stats
+  }
+  for (let i = 0; i < cookies.length; i += 1) {
+    const label = `[${gameKey}] 账号 ${i + 1}`
+    const deviceId = v4()
+    const found = await getRoles(cookies[i], game, deviceId, label)
+    if (!found) {
+      stats.failed += 1
+    } else if (!found.roles.length) {
+      console.info(`${label} 未绑定该游戏角色，跳过`)
+      stats.skipped += 1
+    } else {
+      for (let j = 0; j < found.roles.length; j += 1) {
+        const role = found.roles[j]
+        const result = await signRole(cookies[i], game, deviceId, role, found.host,
+          `${label} 角色 ${j + 1}（${role.region || '未知区服'}）`)
+        stats[result] += 1
+        if (j < found.roles.length - 1) await sleep(1, 3)
       }
     }
-    console.info(`[${gameKey}] Sign-in completed\n`)
+    if (i < cookies.length - 1) await sleep(3, 9)
   }
+  console.info(`[${gameKey}] 成功 ${stats.success}，已签到 ${stats.already}，失败 ${stats.failed}，跳过 ${stats.skipped}`)
+  return stats
 }
 
 export { doMYSSign }
