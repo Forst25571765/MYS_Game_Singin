@@ -14,16 +14,18 @@
 ## 获取 Cookie 方式 - 米游社签到必需
 
 1. **打开浏览器**:
-   - 打开你的浏览器，进入无痕/隐身模式。
+   - 打开浏览器；需要重新获取凭证时，也可以使用独立的无痕窗口登录。
    
-2. **登录米游社**:
-   - 访问 [原神论坛](http://bbs.mihoyo.com/ys) 或 [崩铁论坛](http://bbs.mihoyo.com/sr)，二选一进行登录操作，原神崩铁Cookie通用。
+2. **重新登录米哈游账号中心**:
+   - 优先访问 [米哈游账号中心](https://user.mihoyo.com/) 并完成登录，获取 `.mihoyo.com` 的新会话；原神和崩铁 Cookie 通用。
+   - [米游社社区](https://www.miyoushe.com/ys/) 使用的 `.miyoushe.com` 是另一套 Cookie。不要混合两个域名的同名字段；不要仅凭社区页面仍显示已登录就认定游戏签到凭证有效。
    
 3. **获取完整 Cookie**:
    - 按下键盘上的 `F12` 或右键点击页面选择“检查”，打开开发者工具。
-   - 切换到 **Network**，刷新已登录的页面，选中米游社接口请求。
+   - 切换到 **Network**，刷新已登录的页面，选中发送到 `mihoyo.com` 子域名、且请求头含有 `cookie_token_v2` 的账号接口请求。
    - 从 **Request Headers** 复制完整的 `Cookie` 值，保存到仓库 Actions Secret `MYS_COOKIES`。
    - 完整登录会话通常包含 `cookie_token_v2`（或 `cookie_token`）及对应的用户 ID 字段。HttpOnly 字段需要从请求头读取。
+   - 若能查询绑定角色，但签到状态仍返回 `-100`，请重新登录账号中心后更换凭证，以实际签到结果确认会话有效。
    - 原神和崩铁共用 `MYS_COOKIES`。云游戏分别使用下文的两个 Token。
 
 ## 获取 Token 方式 - 云游戏签到必需
