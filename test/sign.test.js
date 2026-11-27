@@ -71,6 +71,24 @@ test('legacy-domain sessions remain usable', async () => {
   assert.equal(new URL(calls.find(call => call.method === 'post').url).hostname, 'api-takumi.mihoyo.com')
 })
 
+test('activity login can remain on the legacy host after role lookup migrates', async () => {
+  respondWith(config => config.url.endsWith('/info') && new URL(config.url).hostname === 'api-takumi.miyoushe.com'
+    ? { retcode: -100, message: '登录状态失效' } : normalReply(config))
+  const result = await doMYSSign('Genshin', noWait)
+  assert.equal(result.success, 1)
+  assert.equal(new URL(calls[0].url).hostname, 'api-takumi.miyoushe.com')
+  assert.equal(new URL(calls.find(call => call.method === 'post').url).hostname, 'api-takumi.mihoyo.com')
+  assert.equal(calls.filter(call => call.method === 'post').length, 1)
+})
+
+test('unconfirmed activity status fails without submitting a sign-in', async () => {
+  respondWith(config => config.url.endsWith('/info') ? ok({}) : normalReply(config))
+  const result = await doMYSSign('StarRail', noWait)
+  assert.equal(result.failed, 1)
+  assert.equal(result.success, 0)
+  assert(calls.every(call => call.method === 'get'))
+})
+
 test('already signed status avoids a second submission', async () => {
   respondWith(config => config.url.endsWith('/info') ? ok({ is_sign: true }) : normalReply(config))
   const result = await doMYSSign('Genshin', noWait)

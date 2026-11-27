@@ -46,7 +46,7 @@ function headers(cookie, deviceId, game) {
 }
 
 function describeFailure(retcode) {
-  if (retcode === -100) return '登录状态失效，请重新登录米游社并更新 MYS_COOKIES'
+  if (retcode === -100) return '当前接口未接受登录会话，请检查域名匹配或更新 MYS_COOKIES'
   if (retcode === -500001) return '接口验证失败，请在米游社查看账号状态'
   return '接口未确认成功'
 }
@@ -86,22 +86,35 @@ async function getRoles(cookie, game, deviceId, label) {
   return null
 }
 
-async function signRole(cookie, game, deviceId, role, host, label) {
+async function getSignInfo(cookie, game, deviceId, params, preferredHost, label) {
+  for (const host of new Set([preferredHost, ...API_HOSTS])) {
+    const info = await request({
+      method: 'GET', url: `https://${host}/event/luna/info`,
+      params: { ...params, lang: 'zh-cn' }, headers: headers(cookie, deviceId, game)
+    }, `${label} 签到状态查询 ${host}`)
+    if (info?.retcode === 0 && info.data && typeof info.data.is_sign === 'boolean') {
+      return { info: info.data, host }
+    }
+  }
+  return null
+}
+
+async function signRole(cookie, game, deviceId, role, preferredHost, label) {
   if (!role.game_uid || !role.region) {
     console.error(`${label} 角色信息不完整`)
     return 'failed'
   }
   const params = { act_id: game.actId, region: role.region, uid: role.game_uid }
-  const info = await request({
-    method: 'GET', url: `https://${host}/event/luna/info`,
-    params: { ...params, lang: 'zh-cn' }, headers: headers(cookie, deviceId, game)
-  }, `${label} 签到状态查询`)
-  if (info?.retcode !== 0) return 'failed'
-  if (info.data?.first_bind) {
+  // Role lookup and activity APIs may migrate at different times. A successful
+  // binding query does not establish that the same host accepts activity login.
+  const found = await getSignInfo(cookie, game, deviceId, params, preferredHost, label)
+  if (!found) return 'failed'
+  const { info, host } = found
+  if (info.first_bind) {
     console.error(`${label} 需要先在米游社完成首次绑定与签到`)
     return 'failed'
   }
-  if (info.data?.is_sign === true) {
+  if (info.is_sign === true) {
     console.log(`${label} 今日已签到`)
     return 'already'
   }
